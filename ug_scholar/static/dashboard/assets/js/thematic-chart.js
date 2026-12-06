@@ -46,7 +46,13 @@ $(function () {
         plotOptions: {
             series: {
                 borderWidth: 0,
-                dataLabels: { enabled: true, format: '{point.y}' }
+                dataLabels: {
+                    enabled: true,
+                    format: '{point.y}',
+                    inside: false,
+                    crop: false,
+                    overflow: 'allow'
+                }
             }
         },
         tooltip: {
