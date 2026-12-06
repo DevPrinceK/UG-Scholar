@@ -1,18 +1,25 @@
 import csv
-
 from django.contrib import messages
 from django.core.paginator import Paginator
-from django.db.models import Count, IntegerField, Q, Sum, Value
+from django.db.models import Avg, Count, FloatField, IntegerField, Max, Min, Sum, Value
 from django.db.models.functions import Coalesce
 from django.http import HttpResponse, HttpResponseRedirect
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.decorators import method_decorator
 from django.utils.html import strip_tags
 from django.views import View
 
-from api.models import Author, Profile
+from api.models import Author, Profile, Publication
 from api.services import queue_sync
 from dashboard.forms import AuthorProfileForm
+from dashboard.search import (
+    normalize_query,
+    pagination_query,
+    search_profiles,
+    search_publications,
+    with_profile_relevance,
+    with_publication_relevance,
+)
 from ug_scholar.library.constants import UG, SampleAuthorData
 from ug_scholar.library.decorators import AdministratorsOnly
 from ug_scholar.library.utils_functions import get_author_ids, log_user_action
@@ -21,9 +28,36 @@ from ug_scholar.library.utils_functions import get_author_ids, log_user_action
 class AuthorsView(View):
     template_name = "pages/authors.html"
 
+    SORT_OPTIONS = {
+        "name": ("name", "pk"),
+        "impact": ("-h_index", "-citation_count", "-publication_count", "name"),
+        "citations": ("-citation_count", "-h_index", "name"),
+        "publications": ("-publication_count", "-citation_count", "name"),
+        "h_index": ("-h_index", "-citation_count", "name"),
+    }
+
+    @staticmethod
+    def _organization_values():
+        values = {"college": set(), "school": set(), "department": set()}
+        for college, school, department in Profile.objects.values_list(
+            "college", "school", "department"
+        ):
+            if college:
+                values["college"].add(college)
+            if school:
+                values["school"].add(school)
+            if department:
+                values["department"].add(department)
+        return {field: sorted(items) for field, items in values.items()}
+
     def get(self, request):
         ug = UG()
-        query = (request.GET.get("q") or "").strip()
+        organization_values = self._organization_values()
+        query = normalize_query(request.GET.get("q"))
+        default_sort = "impact" if query else "name"
+        sort = request.GET.get("sort", default_sort)
+        if sort not in self.SORT_OPTIONS:
+            sort = default_sort
         authors = Profile.objects.select_related("author").annotate(
             publication_count=Count("author__publications", distinct=True),
             citation_count=Coalesce(
@@ -33,24 +67,131 @@ class AuthorsView(View):
             ),
         )
         if query:
-            authors = authors.filter(
-                Q(name__icontains=query)
-                | Q(scholar_id__icontains=query)
-                | Q(department__icontains=query)
-                | Q(school__icontains=query)
-            )
-        authors = authors.order_by("name", "pk")
-        page = Paginator(authors, 100).get_page(request.GET.get("page"))
+            authors = with_profile_relevance(
+                search_profiles(authors, query), query
+            ).order_by("-search_relevance", *self.SORT_OPTIONS[sort])
+        else:
+            authors = authors.order_by(*self.SORT_OPTIONS[sort])
+        page = Paginator(authors, 50).get_page(request.GET.get("page"))
         context = {
             "authors": page,
             "page_obj": page,
             "query": query,
-            "colleges": ug.get_colleges(),
-            "schools": ug.get_schools(),
-            "departments": ug.get_departments(),
+            "sort": sort,
+            "result_count": page.paginator.count,
+            "pagination_query": pagination_query(request),
+            "colleges": organization_values["college"],
+            "schools": organization_values["school"],
+            "departments": organization_values["department"],
             "ranks": ug.get_ranks(),
         }
         return render(request, self.template_name, context)
+
+
+class AuthorDetailsView(View):
+    template_name = "pages/author-details.html"
+
+    SORT_OPTIONS = {
+        "citations": ("-citations", "-year", "title"),
+        "newest": ("-year", "-citations", "title"),
+        "oldest": ("year", "title"),
+        "title": ("title", "-year"),
+        "relevance": ("-search_relevance", "-citations", "-year", "title"),
+    }
+
+    def get(self, request, pk):
+        profile = get_object_or_404(Profile, pk=pk)
+        interests = []
+        for interest in profile.interests or []:
+            if isinstance(interest, dict):
+                label = interest.get("title") or interest.get("name")
+            else:
+                label = str(interest)
+            if label:
+                interests.append(label)
+        orcid_value = (profile.orcid or "").strip()
+        orcid_display = orcid_value.rstrip("/").rsplit("/", 1)[-1]
+        orcid_url = (
+            orcid_value
+            if orcid_value.startswith(("http://", "https://"))
+            else f"https://orcid.org/{orcid_value}"
+            if orcid_value
+            else ""
+        )
+        all_publications = Publication.objects.filter(
+            author_entities__profile=profile
+        ).distinct()
+        publication_stats = all_publications.aggregate(
+            total_publications=Count("id"),
+            total_citations=Coalesce(
+                Sum("citations"), Value(0), output_field=IntegerField()
+            ),
+            average_citations=Coalesce(
+                Avg("citations"), Value(0.0), output_field=FloatField()
+            ),
+            highest_citations=Coalesce(
+                Max("citations"), Value(0), output_field=IntegerField()
+            ),
+            earliest_year=Min("year"),
+            latest_year=Max("year"),
+        )
+        publication_history = list(
+            all_publications.values("year")
+            .annotate(
+                publications=Count("id"),
+                citations=Coalesce(
+                    Sum("citations"), Value(0), output_field=IntegerField()
+                ),
+            )
+            .order_by("year")
+        )
+
+        query = normalize_query(request.GET.get("q"))
+        selected_year = (request.GET.get("year") or "").strip()
+        default_sort = "relevance" if query else "citations"
+        sort = request.GET.get("sort", default_sort)
+        if sort not in self.SORT_OPTIONS:
+            sort = default_sort
+
+        publications = all_publications.prefetch_related(
+            "author_entities__profile"
+        )
+        if query:
+            publications = with_publication_relevance(
+                search_publications(publications, query), query
+            )
+        elif sort == "relevance":
+            sort = "citations"
+        if selected_year.isdigit():
+            publications = publications.filter(year=int(selected_year))
+        else:
+            selected_year = ""
+        publications = publications.order_by(*self.SORT_OPTIONS[sort])
+        page = Paginator(publications, 25).get_page(request.GET.get("page"))
+
+        return render(
+            request,
+            self.template_name,
+            {
+                "profile": profile,
+                "interests": interests,
+                "provider_label": profile.data_source.replace("_", " ").title(),
+                "orcid_display": orcid_display,
+                "orcid_url": orcid_url,
+                "publication_stats": publication_stats,
+                "publication_history": publication_history,
+                "publications": page,
+                "page_obj": page,
+                "query": query,
+                "selected_year": selected_year,
+                "sort": sort,
+                "result_count": page.paginator.count,
+                "years": all_publications.order_by("-year")
+                .values_list("year", flat=True)
+                .distinct(),
+                "pagination_query": pagination_query(request),
+            },
+        )
 
 
 class CreateUpdateAuthorView(View):

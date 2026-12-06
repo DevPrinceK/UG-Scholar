@@ -6,6 +6,7 @@ from django.shortcuts import render
 from django.views import View
 
 from api.models import Profile
+from dashboard.search import normalize_query, search_profiles
 
 
 def _annotated_profiles(queryset):
@@ -138,12 +139,14 @@ class DepartmentDetailsView(View):
 
     def get(self, request):
         department_name = (request.GET.get("department") or "").strip()
-        query = (request.GET.get("author-query") or "").strip()
+        query = normalize_query(request.GET.get("author-query"))
         base = Profile.objects.filter(department=department_name)
         stats = _summary(base)
         annotated = _annotated_profiles(base)
-        top_department_authors = annotated.order_by("-publication_count")[:5]
-        matching_authors = annotated.filter(name__icontains=query) if query else []
+        top_department_authors = annotated.order_by(
+            "-h_index", "-citation_count", "-publication_count", "name"
+        )[:5]
+        matching_authors = search_profiles(annotated, query) if query else annotated
         indexes = [
             {"name": "H-INDEX", "index": stats["total_h_index"]},
             {"name": "I-INDEX", "index": stats["total_i10_index"]},
@@ -160,6 +163,7 @@ class DepartmentDetailsView(View):
             self.template_name,
             {
                 "department_name": department_name,
+                "author_query": query,
                 "authors": matching_authors,
                 "department_indexes_json": json.dumps(indexes),
                 "department_auth_pub_json": json.dumps(
@@ -192,11 +196,11 @@ class FacultyDetailsView(View):
 
     def get(self, request):
         institution_name = (request.GET.get("institution") or "").strip()
-        query = (request.GET.get("author-query") or "").strip()
+        query = normalize_query(request.GET.get("author-query"))
         base = Profile.objects.filter(school=institution_name)
         stats = _summary(base)
         annotated = _annotated_profiles(base)
-        matching_authors = annotated.filter(name__icontains=query) if query else []
+        matching_authors = search_profiles(annotated, query) if query else annotated
         indexes = [
             {"name": "H-INDEX", "index": stats["total_h_index"]},
             {"name": "I-INDEX", "index": stats["total_i10_index"]},
@@ -213,6 +217,7 @@ class FacultyDetailsView(View):
             self.template_name,
             {
                 "institution_name": institution_name,
+                "author_query": query,
                 "authors": matching_authors,
                 "institution_indexes_json": json.dumps(indexes),
                 "institution_auth_pub_json": json.dumps(

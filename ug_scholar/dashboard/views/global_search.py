@@ -1,12 +1,20 @@
 from urllib.parse import urlencode
 
-from django.db.models import Count, IntegerField, Q, Sum, Value
+from django.db.models import Count, IntegerField, Sum, Value
 from django.db.models.functions import Coalesce
 from django.shortcuts import render
 from django.urls import reverse
 from django.views import View
 
 from api.models import Profile, Publication
+from dashboard.search import (
+    build_search_filter,
+    normalize_query,
+    search_profiles,
+    search_publications,
+    with_profile_relevance,
+    with_publication_relevance,
+)
 
 
 class GlobalSearchView(View):
@@ -16,7 +24,7 @@ class GlobalSearchView(View):
     result_limit = 25
 
     def get(self, request):
-        query = (request.GET.get("q") or "").strip()[:200]
+        query = normalize_query(request.GET.get("q"))
         context = {
             "global_search_query": query,
             "authors": [],
@@ -24,25 +32,16 @@ class GlobalSearchView(View):
             "organizations": [],
             "author_result_count": 0,
             "publication_result_count": 0,
+            "organization_result_count": 0,
             "total_result_count": 0,
         }
         if not query:
             return render(request, self.template_name, context)
 
-        author_filter = (
-            Q(name__icontains=query)
-            | Q(scholar_id__icontains=query)
-            | Q(email__icontains=query)
-            | Q(affiliation__icontains=query)
-            | Q(college__icontains=query)
-            | Q(school__icontains=query)
-            | Q(department__icontains=query)
-            | Q(rank__icontains=query)
-        )
-        author_results = Profile.objects.filter(author_filter)
+        author_results = search_profiles(Profile.objects.all(), query)
         context["author_result_count"] = author_results.count()
         context["authors"] = list(
-            author_results.annotate(
+            with_profile_relevance(author_results, query).annotate(
                 publication_count=Count(
                     "author__publications",
                     distinct=True,
@@ -53,25 +52,26 @@ class GlobalSearchView(View):
                     output_field=IntegerField(),
                 ),
             )
-            .order_by("name", "pk")[: self.result_limit]
+            .order_by(
+                "-search_relevance",
+                "-h_index",
+                "-citation_count",
+                "name",
+                "pk",
+            )[: self.result_limit]
         )
 
-        publication_filter = (
-            Q(title__icontains=query)
-            | Q(authors__icontains=query)
-            | Q(journal__icontains=query)
-            | Q(doi__icontains=query)
-            | Q(external_id__icontains=query)
-            | Q(thematic_area__icontains=query)
+        publication_results = search_publications(
+            Publication.objects.prefetch_related(
+                "author_entities__profile"
+            ),
+            query,
         )
-        if query.isdigit():
-            publication_filter |= Q(year=int(query))
-        publication_results = Publication.objects.filter(publication_filter)
         context["publication_result_count"] = publication_results.count()
         context["publications"] = list(
-            publication_results.order_by("-citations", "-year", "title")[
-                : self.result_limit
-            ]
+            with_publication_relevance(publication_results, query).order_by(
+                "-search_relevance", "-citations", "-year", "title"
+            )[: self.result_limit]
         )
 
         organizations = []
@@ -95,11 +95,12 @@ class GlobalSearchView(View):
                 "department",
             ),
         )
+        organization_result_count = 0
         for kind, field, route_name, parameter in organization_types:
-            rows = (
+            matching_rows = (
                 Profile.objects.exclude(**{f"{field}__isnull": True})
                 .exclude(**{field: ""})
-                .filter(**{f"{field}__icontains": query})
+                .filter(build_search_filter(query, (field,)))
                 .values(field)
                 .annotate(
                     total_authors=Count("id", distinct=True),
@@ -108,9 +109,10 @@ class GlobalSearchView(View):
                         distinct=True,
                     ),
                 )
-                .order_by(field)[:10]
+                .order_by(field)
             )
-            for row in rows:
+            organization_result_count += matching_rows.count()
+            for row in matching_rows[:10]:
                 name = row[field]
                 organizations.append(
                     {
@@ -126,9 +128,10 @@ class GlobalSearchView(View):
                 )
 
         context["organizations"] = organizations
+        context["organization_result_count"] = organization_result_count
         context["total_result_count"] = (
             context["author_result_count"]
             + context["publication_result_count"]
-            + len(organizations)
+            + organization_result_count
         )
         return render(request, self.template_name, context)

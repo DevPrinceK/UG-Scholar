@@ -78,7 +78,7 @@
                        {% for author in top_department_authors %}
                        <hr>
                         <div class="py-2">
-                            <p class="py-0"> <b>{{author.name}}</b> <span data-bs-toggle="tooltip" data-bs-placement="top" title="Publications">({{author.get_author_publications}})</span> | <span data-bs-toggle="tooltip" data-bs-placement="top" title="Citations">({{author.get_author_citations}})</span> </p>
+                            <p class="py-0"> <b><a href="{% url 'dashboard:author_details' author.pk %}">{{author.name}}</a></b> <span data-bs-toggle="tooltip" data-bs-placement="top" title="H-index">H: {{author.get_author_hindex}}</span> | <span data-bs-toggle="tooltip" data-bs-placement="top" title="Citations">{{author.get_author_citations|intcomma}} citations</span> </p>
                             {{author.rank}}
                         </div>
                         <hr>
@@ -98,7 +98,7 @@
                 <input type="hidden" name="department" value="{{department_name}}">
                 <div class="row">
                     <div class="col-10">
-                            <input type="text" name="author-query" class="form-control" placeholder="Search author from department">
+                            <input type="search" name="author-query" value="{{ author_query }}" class="form-control" placeholder="Search name, email, ID, rank, or affiliation">
                         </div>
                     <div class="col-2">
                         <button type="submit" class="btn btn-primary">Search</button>
@@ -125,9 +125,9 @@
                             {% if authors %}
                                     {% for info in authors %}
                                     <tr>
-                                        <td> <img src=" {% if info.thumbnail %} {{info.thumbnail}} {% else %} https://scholar.google.com/citations/images/avatar_scholar_128.png {% endif %} " style="height: 60px; width:auto;"></td>
+                                        <td> <img src="{% if info.thumbnail %}{{ info.thumbnail }}{% else %}{% static 'dashboard/assets/images/avatars/avatar-3.png' %}{% endif %}" onerror="this.onerror=null;this.src='{% static 'dashboard/assets/images/avatars/avatar-3.png' %}';" style="height: 60px; width:auto;" alt="{{ info.name|default:'Author' }}"></td>
                                         <td>
-                                            <a href="https://scholar.google.com/citations?hl=en&user={{info.scholar_id}}" target="_blank">
+                                            <a href="{% url 'dashboard:author_details' info.pk %}">
                                             {{info.name}} <br> <small class="text-info">{{info.rank}}</small> 
                                             </a>
                                         </td> 
@@ -137,10 +137,6 @@
                                         <td>{{info.get_author_i10index|intcomma }}</td>
                                     </tr>
                                     {% endfor %}
-                                    {% else %}
-                                    <tr>
-                                        <td colspan="7" class="text-center">No Info Available</td>
-                                    </tr>
                                     {% endif %}
                         </tbody>
                         <tfoot>
@@ -161,12 +157,14 @@
 </div>
 {% endblock %}
 {% block custom_scripts %}
-<script src="{% static 'dashboard/assets/js/highcharts.js' %}"></script>
-<script src="{% static 'dashboard/assets/js/department-details.js' %}"></script>
+{% include "includes/highcharts.html" %}
+<script src="{% static 'dashboard/assets/js/department-details.js' %}?v=20261204-1"></script>
 <script>
 	  
     $(document).ready(function() {
-    $('#example').DataTable()
+    $('#example').DataTable({
+        language: { emptyTable: 'No Info Available' }
+    })
   });
     
   </script>

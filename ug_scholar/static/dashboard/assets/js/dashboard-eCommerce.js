@@ -5,7 +5,9 @@ $(function() {
 
      // Parse the dynamic data from the Django context
      var chartDataElement = document.getElementById('chart3YearsPerformance');
-     console.log(chartDataElement.getAttribute('data-performance'))
+     if (!chartDataElement) {
+         return;
+     }
      var performanceData = JSON.parse(chartDataElement.getAttribute('data-performance'));
  
      // Extract years, publicationsData, and citationsData from the parsed data

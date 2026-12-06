@@ -40,7 +40,7 @@
                             {% for info in school_breakdown_info %}
                             <tr>
                                 <td>{{forloop.counter}}</td>
-                                <td><a href="{% url 'dashboard:institution_details' %}?institution={{info.school}}">{{info.school}}</a></td>
+                                <td><a href="{% url 'dashboard:institution_details' %}?institution={{ info.school|urlencode }}">{{info.school}}</a></td>
                                 <td>{{info.total_authors|intcomma }}</td>
                                 <td>{{info.total_publications|intcomma }}</td>
                                 <td>{{info.total_citations|intcomma }}</td>

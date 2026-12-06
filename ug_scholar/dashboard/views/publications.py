@@ -1,32 +1,73 @@
 from django.contrib import messages
 from django.core.paginator import Paginator
-from django.db.models import Q
 from django.shortcuts import redirect, render
 from django.views import View
 
 from api.models import Publication, SyncRun
 from api.services import queue_sync
+from dashboard.search import (
+    normalize_query,
+    pagination_query,
+    search_publications,
+    with_publication_relevance,
+)
 from ug_scholar.library.decorators import AdministratorsOnly
 
 
 class PublicationsView(View):
     template_name = "pages/publications.html"
 
+    SORT_OPTIONS = {
+        "relevance": ("-search_relevance", "-citations", "-year", "title"),
+        "citations": ("-citations", "-year", "title"),
+        "newest": ("-year", "-citations", "title"),
+        "oldest": ("year", "title"),
+        "title": ("title", "-year"),
+    }
+
     def get(self, request):
-        query = (request.GET.get("q") or "").strip()
-        publications = Publication.objects.all()
+        query = normalize_query(request.GET.get("q"))
+        selected_year = (request.GET.get("year") or "").strip()
+        selected_area = (request.GET.get("thematic_area") or "").strip()
+        default_sort = "relevance" if query else "newest"
+        sort = request.GET.get("sort", default_sort)
+        if sort not in self.SORT_OPTIONS:
+            sort = default_sort
+
+        publications = Publication.objects.prefetch_related(
+            "author_entities__profile"
+        )
         if query:
-            publications = publications.filter(
-                Q(title__icontains=query)
-                | Q(authors__icontains=query)
-                | Q(journal__icontains=query)
-                | Q(doi__icontains=query)
+            publications = with_publication_relevance(
+                search_publications(publications, query), query
             )
-        page = Paginator(publications, 100).get_page(request.GET.get("page"))
+        elif sort == "relevance":
+            sort = "newest"
+        if selected_year.isdigit():
+            publications = publications.filter(year=int(selected_year))
+        else:
+            selected_year = ""
+        if selected_area:
+            publications = publications.filter(thematic_area=selected_area)
+        publications = publications.order_by(*self.SORT_OPTIONS[sort])
+
+        page = Paginator(publications, 50).get_page(request.GET.get("page"))
+        facets = list(
+            Publication.objects.values_list("year", "thematic_area").distinct()
+        )
         context = {
             "publications": page,
             "page_obj": page,
             "query": query,
+            "result_count": page.paginator.count,
+            "selected_year": selected_year,
+            "selected_area": selected_area,
+            "sort": sort,
+            "years": sorted({year for year, _ in facets}, reverse=True),
+            "thematic_areas": sorted(
+                {area for _, area in facets if area}
+            ),
+            "pagination_query": pagination_query(request),
             "latest_sync": SyncRun.objects.first(),
         }
         return render(request, self.template_name, context)

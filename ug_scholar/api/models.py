@@ -226,11 +226,35 @@ class SyncRun(models.Model):
     processed_profiles = models.PositiveIntegerField(default=0)
     updated_publications = models.PositiveIntegerField(default=0)
     failed_profiles = models.PositiveIntegerField(default=0)
+    failed_profile_ids = models.JSONField(default=list, blank=True)
+    retry_of = models.ForeignKey(
+        "self",
+        blank=True,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name="retry_runs",
+    )
     error = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     started_at = models.DateTimeField(blank=True, null=True)
     finished_at = models.DateTimeField(blank=True, null=True)
+    next_attempt_at = models.DateTimeField(blank=True, null=True, db_index=True)
 
     class Meta:
         db_table = "sync_run"
         ordering = ["-created_at"]
+
+
+class SyncSchedule(models.Model):
+    """Persistent cadence, independent of Celery Beat's local state file."""
+
+    name = models.CharField(max_length=32, unique=True)
+    next_run_at = models.DateTimeField()
+    last_run = models.ForeignKey(
+        SyncRun, blank=True, null=True, on_delete=models.SET_NULL,
+        related_name="schedules",
+    )
+    error = models.TextField(blank=True, default="")
+
+    class Meta:
+        db_table = "sync_schedule"

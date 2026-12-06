@@ -6,33 +6,33 @@ class SampleAuthorData:
         {
             "scholar": "https://scholar.google.com/citations?user=Tpwr9vwAAAAJ&hl=en&oi=ao",
             "email": "ksadu-manu@ug.edu.gh",
-            "college": "College of Basic and Applied Sciences",
-            "school": "School of Physical and Mathematical Sciences",
-            "department": "Computer Science",
+            "college": "COLLEGE OF BASIC & APPLIED SC.",
+            "school": "SCH. OF PHYSICAL & MATH. SC.",
+            "department": "DEPARTMENT OF COMPUTER SCIENCE",
             "rank": "Senior Lecturer"
         },
         {
             "scholar": "https://scholar.google.com/citations?hl=en&user=bSzu19wAAAAJ",
             "email": "wyaokumah@ug.edu.gh",
-            "college": "College of Basic and Applied Sciences",
-            "school": "School of Physical and Mathematical Sciences",
-            "department": "Computer Science",
+            "college": "COLLEGE OF BASIC & APPLIED SC.",
+            "school": "SCH. OF PHYSICAL & MATH. SC.",
+            "department": "DEPARTMENT OF COMPUTER SCIENCE",
             "rank": "Professor"
         },
         {
             "scholar": "https://scholar.google.com/citations?hl=en&user=jgx_JBYAAAAJ",
             "email": "edansong@ug.edu.gh",
-            "college": "College of Basic and Applied Sciences",
-            "school": "School of Physical and Mathematical Sciences",
-            "department": "Computer Science",
+            "college": "COLLEGE OF BASIC & APPLIED SC.",
+            "school": "SCH. OF PHYSICAL & MATH. SC.",
+            "department": "DEPARTMENT OF COMPUTER SCIENCE",
             "rank": "Senior Lecturer"
         },
         {
             "scholar": "https://scholar.google.com.au/citations?user=-q7bsWUAAAAJ&hl=en",
             "email": "revgyampo@ug.edu.gh",
-            "college": "College of Humanities",
-            "school": "School of Social Sciences",
-            "department": "Political Science",
+            "college": "COLLEGE OF HUMANITIES",
+            "school": "SCHOOL OF SOCIAL SCIENCES",
+            "department": "DEPARTMENT OF POLITICAL SCIENCE",
             "rank": "Professor"
         },
     ]
@@ -58,11 +58,12 @@ class UG:
     
     # colleges in UG
     colleges = [
-            "College of Health Sciences",
-            "College of Basic and Applied Sciences",
-            "College of Education",
-            "College of Humanities",
-        ]
+        "CENTRAL ADMINISTRATION",
+        "COLLEGE OF BASIC & APPLIED SC.",
+        "COLLEGE OF EDUCATION",
+        "COLLEGE OF HEALTH SCIENCES",
+        "COLLEGE OF HUMANITIES",
+    ]
     
     # schools, institutions and centers in UG
     schools = [

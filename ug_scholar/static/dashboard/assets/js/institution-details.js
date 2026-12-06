@@ -55,6 +55,7 @@ $(function() {
 
     // Parse the dynamic data from the Django context
     var author_and_pub_canvas = document.getElementById('authorNPubChart');
+    if (!author_and_pub_canvas) return;
     var author_and_pub_data = JSON.parse(author_and_pub_canvas.getAttribute('data-performance'));
 
     // Extract institution names and total publications from the data

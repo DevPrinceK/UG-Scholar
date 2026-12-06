@@ -6,7 +6,12 @@ from django.conf import settings
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from .base import AuthorNotMatchedError, ProviderError, PublicationProvider
+from .base import (
+    AuthorNotMatchedError,
+    ProviderError,
+    PublicationProvider,
+    safe_provider_error,
+)
 
 
 class OpenAlexProvider(PublicationProvider):
@@ -57,7 +62,9 @@ class OpenAlexProvider(PublicationProvider):
             response.raise_for_status()
             return response.json()
         except (requests.RequestException, ValueError) as exc:
-            raise ProviderError(f"OpenAlex request failed: {exc}") from exc
+            raise ProviderError(
+                f"OpenAlex request failed: {safe_provider_error(exc)}"
+            ) from exc
 
     def _candidate_affiliations(self, candidate):
         names = []
@@ -71,7 +78,18 @@ class OpenAlexProvider(PublicationProvider):
         if profile.data_source == self.name and profile.source_author_id:
             return self._id(profile.source_author_id)
         if profile.orcid:
-            return self._id(profile.orcid)
+            orcid = self._id(profile.orcid)
+            payload = self._get(
+                "/authors",
+                {
+                    "filter": f"orcid:{orcid}",
+                    "per_page": 2,
+                    "select": "id",
+                },
+            )
+            matches = payload.get("results") or []
+            if matches:
+                return self._id(matches[0].get("id"))
         if not profile.name:
             raise AuthorNotMatchedError(
                 f"Profile {profile.pk} needs a name, ORCID, or OpenAlex author ID"

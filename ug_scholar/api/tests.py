@@ -1,12 +1,22 @@
 from unittest.mock import Mock, patch
 
+import requests
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from api.models import Author, Profile, Publication, SyncRun
+from api.providers.base import (
+    ProviderError,
+    ProviderRateLimitError,
+    ProviderTransientError,
+    safe_provider_error,
+)
+from api.providers.openalex import OpenAlexProvider
+from api.providers.serpapi import SerpApiProvider
 from api.services import process_sync_run, queue_sync, sync_profile
+from api.tasks import dispatch_pending_sync_runs, process_sync_run_task
 from api.services.thematic import (
     UNCLASSIFIED_AREA,
     classify_publication_metadata,
@@ -61,6 +71,23 @@ class FakeProvider:
             },
             "author_articles": self.articles,
         }
+
+
+class RateLimitedProvider(FakeProvider):
+    name = "google_scholar"
+
+    def fetch_author(self, profile):
+        raise ProviderRateLimitError("SerpAPI request failed: throttled")
+
+
+class TransientFailureProvider(FakeProvider):
+    def fetch_author(self, profile):
+        raise ProviderTransientError("Temporary DNS failure")
+
+
+class PermanentFailureProvider(FakeProvider):
+    def fetch_author(self, profile):
+        raise ProviderError("Invalid author identifier")
 
 
 class SyncServiceTests(TestCase):
@@ -161,6 +188,100 @@ class SyncServiceTests(TestCase):
         self.assertEqual(completed.processed_profiles, 1)
         provider.fetch_author.assert_not_called()
 
+    @override_settings(SERPAPI_RATE_LIMIT_RETRY_SECONDS=3600)
+    @patch("api.services.sync.get_provider")
+    def test_rate_limited_run_is_checkpointed_without_failing_profile(
+        self, get_provider
+    ):
+        get_provider.return_value = RateLimitedProvider()
+        run, _ = queue_sync(
+            profile_ids=[self.profile.pk],
+            provider_name="google_scholar",
+        )
+
+        with self.assertRaises(ProviderRateLimitError):
+            process_sync_run(run)
+
+        run.refresh_from_db()
+        self.assertEqual(run.status, SyncRun.Status.PENDING)
+        self.assertEqual(run.processed_profiles, 0)
+        self.assertEqual(run.failed_profiles, 0)
+        self.assertIsNotNone(run.next_attempt_at)
+
+    @override_settings(SCHOLAR_TRANSIENT_RETRY_SECONDS=60)
+    @patch("api.services.sync.get_provider")
+    def test_transient_run_failure_resumes_without_failing_profile(
+        self, get_provider
+    ):
+        get_provider.return_value = TransientFailureProvider()
+        run, _ = queue_sync(profile_ids=[self.profile.pk])
+
+        with self.assertRaises(ProviderTransientError):
+            process_sync_run(run)
+
+        run.refresh_from_db()
+        self.assertEqual(run.status, SyncRun.Status.PENDING)
+        self.assertEqual(run.processed_profiles, 0)
+        self.assertEqual(run.failed_profiles, 0)
+        self.assertEqual(run.failed_profile_ids, [])
+        self.assertIsNotNone(run.next_attempt_at)
+
+    @patch("api.services.sync.get_provider")
+    def test_permanent_failure_records_profile_for_targeted_retry(
+        self, get_provider
+    ):
+        get_provider.return_value = PermanentFailureProvider()
+        run, _ = queue_sync(profile_ids=[self.profile.pk])
+
+        completed = process_sync_run(run)
+
+        completed.refresh_from_db()
+        self.assertEqual(completed.status, SyncRun.Status.FAILED)
+        self.assertEqual(completed.failed_profiles, 1)
+        self.assertEqual(completed.failed_profile_ids, [self.profile.pk])
+
+
+class CelerySyncTaskTests(TestCase):
+    def setUp(self):
+        self.profile = Profile.objects.create(
+            scholar_id="celery-author",
+            name="Celery Author",
+        )
+        Author.objects.create(profile=self.profile)
+
+    @patch("api.tasks.process_sync_run_task.delay")
+    def test_new_sync_run_is_published_after_commit(self, delay):
+        with self.captureOnCommitCallbacks(execute=True):
+            run, created = queue_sync(profile_ids=[self.profile.pk])
+
+        self.assertTrue(created)
+        delay.assert_called_once_with(run.pk)
+
+    @patch("api.services.sync.get_provider")
+    def test_celery_task_processes_a_sync_run(self, get_provider):
+        get_provider.return_value = FakeProvider()
+        run, _ = queue_sync(profile_ids=[self.profile.pk])
+
+        result = process_sync_run_task.run(run.pk)
+
+        run.refresh_from_db()
+        self.assertEqual(run.status, SyncRun.Status.SUCCEEDED)
+        self.assertEqual(result["status"], SyncRun.Status.SUCCEEDED)
+        self.assertEqual(result["processed_profiles"], 1)
+
+    @patch("api.tasks.process_sync_run_task.delay")
+    def test_dispatcher_republishes_pending_runs(self, delay):
+        run = SyncRun.objects.create(
+            provider="openalex",
+            profile_ids=[self.profile.pk],
+            total_profiles=1,
+        )
+
+        dispatched = dispatch_pending_sync_runs.run()
+
+        self.assertEqual(dispatched, 1)
+        delay.assert_called_once_with(run.pk)
+
 
 class ApiPermissionTests(TestCase):
     def test_sync_endpoint_requires_staff(self):
@@ -212,6 +333,72 @@ class ThematicClassificationTests(TestCase):
             title="A GARCH-MIDAS approach to modelling stock returns",
         )
         self.assertEqual(result["area"], "Social Sciences")
+
+
+class ProviderSafetyTests(TestCase):
+    def test_provider_errors_redact_api_keys(self):
+        message = safe_provider_error(
+            "404 for https://api.example.test/authors/A1?api_key=secret-value&x=1"
+        )
+
+        self.assertNotIn("secret-value", message)
+        self.assertIn("api_key=<redacted>", message)
+
+    def test_openalex_resolves_orcid_through_author_filter(self):
+        profile = Profile(
+            scholar_id="scholar-orcid",
+            name="ORCID Author",
+            orcid="https://orcid.org/0000-0002-1825-0097",
+        )
+        provider = OpenAlexProvider()
+        provider._get = Mock(
+            return_value={
+                "results": [{"id": "https://openalex.org/A123456789"}]
+            }
+        )
+
+        author_id = provider._resolve_author_id(profile)
+
+        self.assertEqual(author_id, "A123456789")
+        provider._get.assert_called_once_with(
+            "/authors",
+            {
+                "filter": "orcid:0000-0002-1825-0097",
+                "per_page": 2,
+                "select": "id",
+            },
+        )
+
+    @override_settings(
+        SERPAPI_API_KEY="test-key",
+        SERPAPI_MIN_REQUEST_INTERVAL_SECONDS=0,
+    )
+    def test_serpapi_throttling_is_retryable(self):
+        provider = SerpApiProvider()
+        search = Mock()
+        search.get_dict.return_value = {
+            "error": "Your account has been throttled. Rate limit exceeded."
+        }
+
+        with self.assertRaises(ProviderRateLimitError):
+            provider._get_results(search)
+
+    @override_settings(
+        SERPAPI_API_KEY="test-key",
+        SERPAPI_MIN_REQUEST_INTERVAL_SECONDS=0,
+    )
+    def test_serpapi_network_failure_is_transient_and_redacted(self):
+        provider = SerpApiProvider()
+        search = Mock()
+        search.get_dict.side_effect = requests.ConnectionError(
+            "Failed for https://serpapi.com/search?api_key=secret-value"
+        )
+
+        with self.assertRaises(ProviderTransientError) as caught:
+            provider._get_results(search)
+
+        self.assertNotIn("secret-value", str(caught.exception))
+        self.assertIn("api_key=<redacted>", str(caught.exception))
 
 
 class CsvImportTests(TestCase):

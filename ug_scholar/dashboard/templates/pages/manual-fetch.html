@@ -1,5 +1,6 @@
 {% extends "base/base.html" %}
 {% load static %}
+{% load tz %}
 {% block content %}
 <div class="page-wrapper">
     <div class="page-content">
@@ -23,6 +24,33 @@
                         <li class="breadcrumb-item active" aria-current="page">Manual Fetch</li>
                     </ol>
                 </nav>
+            </div>
+        </div>
+
+        <div class="card radius-10">
+            <div class="card-body">
+                <h5 class="mb-2">Automatic fetching</h5>
+                {% if auto_sync_enabled %}
+                <p class="text-light-2 mb-2">
+                    All authors are fetched every {{ auto_sync_interval_hours }} hours using {{ auto_sync_provider }}.
+                </p>
+                {% if auto_sync_schedule %}
+                <p class="text-light-2 mb-0">
+                    Next scheduled fetch: {{ auto_sync_schedule.next_run_at|utc|date:"j M Y, H:i" }} UTC.
+                    {% if auto_sync_schedule.last_run %}
+                    Latest automatic fetch: #{{ auto_sync_schedule.last_run_id }}
+                    ({{ auto_sync_schedule.last_run.get_status_display }}).
+                    {% endif %}
+                </p>
+                {% if auto_sync_schedule.error %}
+                <div class="alert alert-warning mt-3 mb-0" role="alert">{{ auto_sync_schedule.error }}</div>
+                {% endif %}
+                {% else %}
+                <p class="text-light-2 mb-0">The first automatic fetch will be queued shortly.</p>
+                {% endif %}
+                {% else %}
+                <p class="text-light-2 mb-0">Automatic fetching is disabled.</p>
+                {% endif %}
             </div>
         </div>
 
@@ -55,7 +83,7 @@
                                 <select class="form-select" id="profile_id" name="profile_id">
                                     <option value="">All authors</option>
                                     {% for profile in profiles %}
-                                    <option value="{{ profile.pk }}">
+                                    <option value="{{ profile.pk }}" {% if selected_profile_id == profile.pk|stringformat:"s" %}selected{% endif %}>
                                         {{ profile.name|default:profile.scholar_id }}
                                     </option>
                                     {% endfor %}
@@ -83,6 +111,7 @@
                                         <th>Provider</th>
                                         <th>Status</th>
                                         <th>Progress</th>
+                                        <th>Action</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -108,6 +137,21 @@
                                             <span data-sync-progress>
                                                 {{ run.processed_profiles }}/{{ run.total_profiles }}
                                             </span>
+                                        </td>
+                                        <td>
+                                            <form method="post"
+                                                action="{% url 'dashboard:retry_failed_fetch' run.pk %}"
+                                                data-sync-retry-form
+                                                class="{% if not run.retryable_profiles or run.retry_in_progress or run.status == 'pending' or run.status == 'running' %}d-none{% endif %}">
+                                                {% csrf_token %}
+                                                <button type="submit" class="btn btn-sm btn-outline-warning"
+                                                    data-sync-retry-button
+                                                    onclick="return confirm('Retry only the failed authors from this fetch?');">
+                                                    Retry {{ run.retryable_profiles }} failed
+                                                </button>
+                                            </form>
+                                            <span class="text-light-2" data-sync-no-retry
+                                                {% if run.retryable_profiles and not run.retry_in_progress and run.status != 'pending' and run.status != 'running' %}hidden{% endif %}>—</span>
                                         </td>
                                     </tr>
                                     {% endfor %}
@@ -149,6 +193,17 @@
                 details.push(run.error.split("\n")[0]);
             }
             row.querySelector("[data-sync-detail]").textContent = details.join(" · ");
+
+            const retryForm = row.querySelector("[data-sync-retry-form]");
+            const noRetry = row.querySelector("[data-sync-no-retry]");
+            const canRetry = ["partial", "failed"].includes(run.status) &&
+                run.retryable_profiles > 0 && !run.retry_in_progress;
+            retryForm.classList.toggle("d-none", !canRetry);
+            noRetry.hidden = canRetry;
+            if (canRetry) {
+                row.querySelector("[data-sync-retry-button]").textContent =
+                    `Retry ${run.retryable_profiles} failed`;
+            }
         }
 
         async function pollFetchStatus() {

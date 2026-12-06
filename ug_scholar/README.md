@@ -26,24 +26,46 @@ available as an optional fallback.
 
 ## Metadata synchronization
 
-Web and API refresh actions create a `SyncRun` instead of making hundreds of
-external requests inside an HTTP request. During local development, `runserver`
-automatically starts a lightweight queue worker and the Manual Fetch page polls
-for live progress.
+Web and API refresh actions create a durable `SyncRun` instead of making
+hundreds of external requests inside an HTTP request. Redis carries Celery
+messages, while PostgreSQL stores run status and per-author checkpoints.
 
-In production, run a worker as a separate process:
+Start Redis, then run the worker and recovery scheduler as separate processes:
 
 ```powershell
-python manage.py process_sync_queue --watch
+celery -A ug_scholar worker --loglevel=INFO
+celery -A ug_scholar beat --loglevel=INFO
 ```
 
-Set `SCHOLAR_QUEUE_AUTOSTART=false` in production when using the separate
-worker. It defaults to enabled only when Django debug mode is enabled.
+The Manual Fetch page polls for live progress. Tasks use late acknowledgement,
+atomic run claiming, and resume at the first unfinished author after a worker
+restart. Celery beat republishes pending runs after temporary Redis outages.
+SerpAPI requests are serialized and spaced by 15 seconds by default to remain
+within hourly account limits. Throttling and temporary DNS/connection failures
+are checkpointed and retried after their configured cooldowns instead of being
+marked as failed authors. Completed partial runs expose a **Retry failed** action
+that queues only profiles whose last synchronization still has an error.
 
 Administrators can also open **Manual Fetch** in the sidebar, choose OpenAlex
 or SerpAPI, and fetch all authors or one selected author. SerpAPI is always
 selectable; if `SERPAPI_API_KEY` is missing, the submitted request returns a
 clear administrator-facing configuration message without queueing a run.
+
+Automatic refreshes run every **48 hours** through Celery Beat. Configure
+`SCHOLAR_AUTO_SYNC_ENABLED`, `SCHOLAR_AUTO_SYNC_PROVIDER` (defaults to
+`google_scholar`), and `SCHOLAR_AUTO_SYNC_INTERVAL_HOURS` in the environment.
+Both the worker and Beat must run continuously. The first scheduler check queues
+a full refresh; the next deadline is stored in PostgreSQL and shown on Manual
+Fetch. Restarts preserve that deadline. After downtime, one catch-up fetch is
+queued instead of a backlog of missed runs. An active manual or retry fetch
+defers automatic work until it finishes.
+
+PostgreSQL serializes all fetch execution with a session advisory lock. The
+recovery dispatcher redelivers pending and running rows; a live worker retains
+the lock, while a crashed worker releases it automatically. A replacement worker
+then resumes from the saved author checkpoint. A soft task time limit also
+checkpoints the current author for a later attempt. Run production workers
+against PostgreSQL (not SQLite) for this crash-recovery guarantee.
 
 For a scheduler or cron job, queue profiles older than one week and process one
 run:
@@ -91,7 +113,7 @@ category.
 ## Production notes
 
 - Use PostgreSQL through `DATABASE_URL` when running background workers.
-- Run only one queue worker with SQLite.
+- Use Redis through `CELERY_BROKER_URL` and `CELERY_RESULT_BACKEND`.
 - Keep `DJANGO_SECRET_KEY` stable across deployments and all web workers.
   `DJANGO_SECRET_KEY_FALLBACKS` can hold previous keys during a controlled
   rotation.

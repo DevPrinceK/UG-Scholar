@@ -33,7 +33,8 @@
             <div>
                 <h4 class="mb-1">Results for &ldquo;{{ global_search_query }}&rdquo;</h4>
                 <p class="text-light-2 mb-0">
-                    {{ total_result_count|intcomma }} matching records and organizational units
+                    {{ total_result_count|intcomma }} matching records and organizational units.
+                    Multiple words may match different fields; wrap a phrase in quotes to keep it together.
                 </p>
             </div>
             <div class="ms-auto d-flex gap-2">
@@ -42,6 +43,9 @@
                 </span>
                 <span class="badge bg-light text-dark">
                     {{ publication_result_count|intcomma }} publications
+                </span>
+                <span class="badge bg-light text-dark">
+                    {{ organization_result_count|intcomma }} organizations
                 </span>
             </div>
         </div>
@@ -99,7 +103,7 @@
                             {% for author in authors %}
                             <tr>
                                 <td>
-                                    <a href="{% url 'dashboard:authors' %}?q={{ author.name|default:author.scholar_id|urlencode }}">
+                                    <a href="{% url 'dashboard:author_details' author.pk %}">
                                         {{ author.name|default:author.scholar_id }}
                                     </a>
                                     <div class="small text-light-2">{{ author.email|default:"" }}</div>
@@ -152,7 +156,15 @@
                                         {{ publication.title }}
                                     </a>
                                     <div class="small text-light-2">
-                                        {{ publication.authors|default:publication.journal|default:"" }}
+                                        {% with local_authors=publication.author_entities.all %}
+                                        {% if local_authors %}
+                                            {% for local_author in local_authors %}
+                                            <a href="{% url 'dashboard:author_details' local_author.profile.pk %}">{{ local_author.profile.name|default:local_author.profile.scholar_id }}</a>{% if not forloop.last %}, {% endif %}
+                                            {% endfor %}
+                                        {% else %}
+                                            {{ publication.authors|default:publication.journal|default:"" }}
+                                        {% endif %}
+                                        {% endwith %}
                                     </div>
                                 </td>
                                 <td>{{ publication.year }}</td>

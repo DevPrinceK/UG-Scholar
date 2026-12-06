@@ -298,8 +298,8 @@ g.highcharts-series,
 }
 
 .highcharts-data-label {
-  font-size: 0.9em;
-  font-weight: bold;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .highcharts-data-label-box {
@@ -308,7 +308,8 @@ g.highcharts-series,
 }
 
 .highcharts-data-label text, text.highcharts-data-label {
-  fill: #ffffff;
+  fill: #f8fafc;
+  stroke: none;
 }
 
 .highcharts-data-label-connector {

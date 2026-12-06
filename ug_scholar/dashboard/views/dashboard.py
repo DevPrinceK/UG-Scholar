@@ -77,6 +77,9 @@ class IndexView(View):
             row["percentages"] = (
                 row["total_publications"] / college_publication_total
             ) * 100
+        college_publications.sort(
+            key=lambda row: row["total_publications"], reverse=True
+        )
 
         college_citations = [
             {"college": row["college"], "total_citations": row["total_citations"]}
@@ -89,6 +92,9 @@ class IndexView(View):
             row["percentage"] = (
                 row["total_citations"] / college_citation_total
             ) * 100
+        college_citations.sort(
+            key=lambda row: row["total_citations"], reverse=True
+        )
 
         school_publications = list(
             Profile.objects.values("school")
@@ -148,8 +154,18 @@ class IndexView(View):
 
         top_10_authors = list(
             Author.objects.select_related("profile")
-            .annotate(total_publications=Count("publications"))
-            .order_by("-total_publications")[:10]
+            .annotate(
+                total_publications=Count("publications"),
+                total_citations=Coalesce(
+                    Sum("publications__citations"), Value(0)
+                ),
+            )
+            .order_by(
+                "-profile__h_index",
+                "-total_citations",
+                "-total_publications",
+                "profile__name",
+            )[:10]
         )
         top_authors_by_citations = list(
             Author.objects.select_related("profile")

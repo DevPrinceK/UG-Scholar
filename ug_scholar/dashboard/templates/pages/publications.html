@@ -1,5 +1,6 @@
 {% extends "base/base.html" %}
 {% load static %}
+{% load humanize %}
 {% block content %}
 <div class="page-wrapper">
     <div class="page-content">
@@ -36,7 +37,7 @@
         <h6 class="mb-0 text-uppercase">Publications Information</h6>
         <hr />
         {% if latest_sync %}
-        <p class="text-muted small">
+        <p class="text-light-2 small">
             Latest refresh #{{ latest_sync.id }}:
             {{ latest_sync.get_status_display }}
             ({{ latest_sync.processed_profiles }}/{{ latest_sync.total_profiles }} authors)
@@ -44,15 +45,49 @@
         {% endif %}
         <div class="card">
             <div class="card-body">
-                <form method="get" class="row g-2 mb-3">
-                    <div class="col-md-10">
+                <form method="get" class="row g-2 align-items-end mb-2">
+                    <div class="col-xl-4 col-lg-6">
+                        <label for="publication-search" class="form-label">Search publications</label>
                         <input name="q" value="{{ query }}" class="form-control"
-                            placeholder="Search title, author, journal, or DOI">
+                            id="publication-search"
+                            placeholder="Title, author, journal, DOI, topic, source, or ID">
                     </div>
-                    <div class="col-md-2">
-                        <button class="btn btn-primary w-100" type="submit">Search</button>
+                    <div class="col-xl-2 col-lg-3 col-md-4">
+                        <label for="publication-year" class="form-label">Year</label>
+                        <select id="publication-year" name="year" class="form-select">
+                            <option value="">All years</option>
+                            {% for year in years %}
+                            <option value="{{ year }}" {% if selected_year == year|stringformat:"s" %}selected{% endif %}>{{ year }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-xl-2 col-lg-3 col-md-4">
+                        <label for="publication-area" class="form-label">Thematic area</label>
+                        <select id="publication-area" name="thematic_area" class="form-select">
+                            <option value="">All areas</option>
+                            {% for area in thematic_areas %}
+                            <option value="{{ area }}" {% if selected_area == area %}selected{% endif %}>{{ area }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-xl-2 col-lg-4 col-md-4">
+                        <label for="publication-sort" class="form-label">Order by</label>
+                        <select id="publication-sort" name="sort" class="form-select">
+                            {% if query %}<option value="relevance" {% if sort == "relevance" %}selected{% endif %}>Relevance</option>{% endif %}
+                            <option value="citations" {% if sort == "citations" %}selected{% endif %}>Citations</option>
+                            <option value="newest" {% if sort == "newest" %}selected{% endif %}>Newest</option>
+                            <option value="oldest" {% if sort == "oldest" %}selected{% endif %}>Oldest</option>
+                            <option value="title" {% if sort == "title" %}selected{% endif %}>Title</option>
+                        </select>
+                    </div>
+                    <div class="col-xl-2 col-lg-4 d-flex gap-2">
+                        <button class="btn btn-primary flex-grow-1" type="submit">Apply</button>
+                        {% if query or selected_year or selected_area %}
+                        <a class="btn btn-light" href="{% url 'dashboard:publications' %}" aria-label="Clear search">Clear</a>
+                        {% endif %}
                     </div>
                 </form>
+                <p class="small text-light-2 mb-3">{{ result_count|intcomma }} publication{{ result_count|pluralize }} found. Multiple words may match different fields.</p>
                 <div class="table-responsive">
                     <table id="example" class="table table-striped table-bordered" style="width:100%">
                         <thead>
@@ -71,8 +106,18 @@
                                 <td>
                                     <a target="_blank" href="{% if publication.link %} {{publication.link}} {% else %} https://scholar.google.com/  {% endif %}">{{publication.title}}</a>
                                 </td>
-                                <td>{{publication.authors}}</td>
-                                <td>{{publication.citations}}</td>
+                                <td>
+                                    {% with local_authors=publication.author_entities.all %}
+                                    {% if local_authors %}
+                                        {% for local_author in local_authors %}
+                                        <a href="{% url 'dashboard:author_details' local_author.profile.pk %}">{{ local_author.profile.name|default:local_author.profile.scholar_id }}</a>{% if not forloop.last %}, {% endif %}
+                                        {% endfor %}
+                                    {% else %}
+                                        {{ publication.authors|default:"—" }}
+                                    {% endif %}
+                                    {% endwith %}
+                                </td>
+                                <td>{{publication.citations|intcomma}}</td>
                                 <td>{{publication.year}}</td>
                                 <td>{{publication.journal}}</td>
                             </tr>

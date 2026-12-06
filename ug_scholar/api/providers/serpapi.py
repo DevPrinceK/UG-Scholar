@@ -1,8 +1,16 @@
+import time
 from urllib.parse import parse_qsl, urlsplit
 
+import requests
 from django.conf import settings
 
-from .base import ProviderError, PublicationProvider
+from .base import (
+    ProviderError,
+    ProviderRateLimitError,
+    ProviderTransientError,
+    PublicationProvider,
+    safe_provider_error,
+)
 
 
 class SerpApiProvider(PublicationProvider):
@@ -18,6 +26,34 @@ class SerpApiProvider(PublicationProvider):
                 "Install google-search-results to use the SerpAPI provider"
             ) from exc
         self.search_class = GoogleSearch
+        self.minimum_request_interval = (
+            settings.SERPAPI_MIN_REQUEST_INTERVAL_SECONDS
+        )
+        self._last_request_completed_at = None
+
+    def _get_results(self, search, context="request"):
+        if self._last_request_completed_at is not None:
+            elapsed = time.monotonic() - self._last_request_completed_at
+            wait = self.minimum_request_interval - elapsed
+            if wait > 0:
+                time.sleep(wait)
+        try:
+            results = search.get_dict()
+        except (requests.RequestException, OSError) as exc:
+            raise ProviderTransientError(
+                f"SerpAPI {context} temporarily unavailable: "
+                f"{safe_provider_error(exc)}"
+            ) from exc
+        self._last_request_completed_at = time.monotonic()
+        error = (results or {}).get("error")
+        if error:
+            normalized = error.lower()
+            if "throttled" in normalized or "rate limit" in normalized:
+                raise ProviderRateLimitError(f"SerpAPI {context} failed: {error}")
+            raise ProviderError(f"SerpAPI {context} failed: {error}")
+        if not results:
+            raise ProviderError(f"SerpAPI {context} failed: empty response")
+        return results
 
     def fetch_author(self, profile):
         author_id = (
@@ -34,11 +70,8 @@ class SerpApiProvider(PublicationProvider):
                 "num": 100,
             }
         )
-        results = search.get_dict()
-        if not results or results.get("error"):
-            raise ProviderError(
-                f"SerpAPI request failed: {(results or {}).get('error', 'empty response')}"
-            )
+        search.timeout = settings.SCHOLAR_HTTP_TIMEOUT
+        results = self._get_results(search)
 
         author = results.get("author") or {}
         cited_by = results.get("cited_by") or {}
@@ -91,8 +124,6 @@ class SerpApiProvider(PublicationProvider):
                 break
             seen_pages.add(next_url)
             search.params_dict.update(dict(parse_qsl(urlsplit(next_url).query)))
-            results = search.get_dict()
-            if results.get("error"):
-                raise ProviderError(f"SerpAPI pagination failed: {results['error']}")
+            results = self._get_results(search, context="pagination")
 
         return {"author_data": author_data, "author_articles": articles}
