@@ -52,16 +52,15 @@
                     <div class="col-lg-2 col-md-6">
                         <label for="author-sort" class="form-label">Order by</label>
                         <select id="author-sort" name="sort" class="form-select">
-                            <option value="impact" {% if sort == "impact" %}selected{% endif %}>Research impact</option>
-                            <option value="name" {% if sort == "name" %}selected{% endif %}>Name</option>
                             <option value="citations" {% if sort == "citations" %}selected{% endif %}>Citations</option>
                             <option value="publications" {% if sort == "publications" %}selected{% endif %}>Publications</option>
                             <option value="h_index" {% if sort == "h_index" %}selected{% endif %}>H-index</option>
+                            <option value="name" {% if sort == "name" %}selected{% endif %}>Name</option>
                         </select>
                     </div>
                     <div class="col-lg-2 col-md-6 d-flex gap-2">
                         <button class="btn btn-primary flex-grow-1" type="submit">Search</button>
-                        {% if query or sort != "name" %}
+                        {% if query or sort != "citations" %}
                         <a class="btn btn-light" href="{% url 'dashboard:authors' %}" aria-label="Clear search">Clear</a>
                         {% endif %}
                     </div>
@@ -90,6 +89,10 @@
                                     <a href="{% url 'dashboard:author_details' author.pk %}">
                                     {{ author.name|default:author.scholar_id }} <br> <small style="color: lightblue;">{{author.college}}</small>
                                 </a>
+                                {% if request.user.is_superuser or request.user.is_staff %}
+                                <a class="btn btn-sm btn-light ms-2" href="{% url 'dashboard:edit_author' author.pk %}"
+                                    aria-label="Edit {{ author.name|default:author.scholar_id }}">Edit</a>
+                                {% endif %}
                                 </td> 
                                 <td>{{author.rank}}</td> 
                                 <td>{{author.get_author_publications|intcomma}}</td>
@@ -98,10 +101,6 @@
                                 <td>{{author.get_author_i10index|intcomma}}</td>
                             </tr>
                             {% endfor %}
-                            {% else %}
-                            <tr>
-                                <td colspan="7">No Authors Found</td>
-                            </tr>
                             {% endif %}
 
                         </tbody>
@@ -252,7 +251,9 @@
     $('#example').DataTable({
         paging: false,
         searching: false,
-        info: false
+        info: false,
+        ordering: false,
+        language: { emptyTable: 'No Authors Found' }
     })
   });
     

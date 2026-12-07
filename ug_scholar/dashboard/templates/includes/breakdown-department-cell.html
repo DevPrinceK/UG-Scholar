@@ -1,0 +1,8 @@
+<td data-search="{{ department.department|default_if_none:'' }} {{ department.abbr }}">
+    {% if department.department %}
+        <a href="{% url 'dashboard:department_details' %}?department={{ department.department|urlencode }}">{{ department.department }}</a>
+        <small class="text-light-2 d-block">{{ department.abbr }}</small>
+    {% else %}
+        <span class="text-light-2">Not specified</span>
+    {% endif %}
+</td>

@@ -6,18 +6,12 @@ from django.shortcuts import render
 from django.views import View
 
 from api.models import Profile
+from dashboard.author_ordering import AUTHOR_RANKING, with_author_counts
 from dashboard.search import normalize_query, search_profiles
 
 
-def _annotated_profiles(queryset):
-    return queryset.annotate(
-        publication_count=Count("author__publications", distinct=True),
-        citation_count=Coalesce(
-            Sum("author__publications__citations"),
-            Value(0),
-            output_field=IntegerField(),
-        ),
-    )
+def _ranked_profiles(queryset):
+    return with_author_counts(queryset).order_by(*AUTHOR_RANKING)
 
 
 def _summary(queryset):
@@ -102,7 +96,7 @@ class CollegeDetailsView(View):
         college_name = (request.GET.get("college") or "").strip()
         base = Profile.objects.filter(college=college_name)
         stats = _summary(base)
-        authors = _annotated_profiles(base)
+        authors = _ranked_profiles(base)
         filtered_departments = _breakdown(base, "department")
         college_indexes = [
             {"name": "H-INDEX", "index": stats["total_h_index"]},
@@ -138,14 +132,12 @@ class DepartmentDetailsView(View):
     template_name = "pages/department-details.html"
 
     def get(self, request):
-        department_name = (request.GET.get("department") or "").strip()
+        department_name = request.GET.get("department", "")
         query = normalize_query(request.GET.get("author-query"))
         base = Profile.objects.filter(department=department_name)
         stats = _summary(base)
-        annotated = _annotated_profiles(base)
-        top_department_authors = annotated.order_by(
-            "-h_index", "-citation_count", "-publication_count", "name"
-        )[:5]
+        annotated = _ranked_profiles(base)
+        top_department_authors = annotated[:5]
         matching_authors = search_profiles(annotated, query) if query else annotated
         indexes = [
             {"name": "H-INDEX", "index": stats["total_h_index"]},
@@ -199,7 +191,7 @@ class FacultyDetailsView(View):
         query = normalize_query(request.GET.get("author-query"))
         base = Profile.objects.filter(school=institution_name)
         stats = _summary(base)
-        annotated = _annotated_profiles(base)
+        annotated = _ranked_profiles(base)
         matching_authors = search_profiles(annotated, query) if query else annotated
         indexes = [
             {"name": "H-INDEX", "index": stats["total_h_index"]},

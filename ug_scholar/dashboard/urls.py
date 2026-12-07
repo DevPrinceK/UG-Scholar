@@ -27,6 +27,7 @@ urlpatterns += [
 urlpatterns += [
     path('authors/', views.AuthorsView.as_view(), name='authors'),
     path('authors/<int:pk>/', views.AuthorDetailsView.as_view(), name='author_details'),
+    path('authors/<int:pk>/edit/', views.EditAuthorView.as_view(), name='edit_author'),
     path('create-author/', views.CreateUpdateAuthorView.as_view(), name='create_author'),
     path('publications/', views.PublicationsView.as_view(), name='publications'),
     path('publications/refresh/', views.RefreshPublicationsView.as_view(), name='refresh_publications'),

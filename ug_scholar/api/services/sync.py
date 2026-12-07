@@ -96,6 +96,12 @@ def _publication_changed(publication, values):
 def persist_author_data(profile, payload, provider_name):
     """Persist one complete provider response using bounded bulk queries."""
 
+    current_profile = Profile.objects.select_for_update().get(pk=profile.pk)
+    if current_profile.scholar_id != profile.scholar_id:
+        raise ProviderTransientError(
+            "The author's Scholar ID changed during the fetch; retrying with the updated profile."
+        )
+    profile = current_profile
     synced_at = timezone.now()
     previous_source = profile.data_source
     author_data = payload.get("author_data") or {}
@@ -106,11 +112,16 @@ def persist_author_data(profile, payload, provider_name):
         )
         normalized[(values["source"], values["external_id"])] = values
 
-    profile.name = author_data.get("name") or profile.name
-    profile.affiliation = author_data.get("affiliations") or profile.affiliation
+    manual_fields = set(profile.manual_metadata_fields)
+    for field, provider_key in (
+        ("name", "name"),
+        ("affiliation", "affiliations"),
+        ("email", "email"),
+        ("orcid", "orcid"),
+    ):
+        if field not in manual_fields and author_data.get(provider_key):
+            setattr(profile, field, author_data[provider_key])
     profile.thumbnail = author_data.get("thumbnail") or profile.thumbnail
-    if author_data.get("email"):
-        profile.email = author_data["email"]
     if author_data.get("interests") is not None:
         profile.interests = author_data["interests"]
     if author_data.get("cited_by_table") is not None:
@@ -122,8 +133,6 @@ def persist_author_data(profile, payload, provider_name):
     profile.source_author_id = (
         author_data.get("source_author_id") or profile.source_author_id
     )
-    if author_data.get("orcid"):
-        profile.orcid = author_data["orcid"]
     profile.last_synced_at = synced_at
     profile.sync_error = ""
     profile.save(

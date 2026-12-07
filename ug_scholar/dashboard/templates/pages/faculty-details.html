@@ -6,7 +6,7 @@
     <div class="page-content">
         <!--breadcrumb-->
         <div class="page-breadcrumb d-none d-sm-flex align-items-center mb-3">
-            <div class="breadcrumb-title pe-3">Institutions</div>
+            <div class="breadcrumb-title pe-3">Schools, Institutes &amp; Centers</div>
             <div class="ps-3">
                 <nav aria-label="breadcrumb">
                     <ol class="breadcrumb mb-0 p-0">
@@ -93,7 +93,7 @@
                                 {% if filtered_departments %}
                                         {% for department in filtered_departments %}
                                         <tr>
-                                            <td><span data-bs-toggle="tooltip" data-bs-placement="top" title="{{department.department}}">{{department.abbr }}</span> </td>
+                                            {% include "includes/breakdown-department-cell.html" %}
                                             <td>{{department.total_authors }} ({{department.authors_with_publications}}) </td>
                                             <td>{{department.total_publications|intcomma }}</td>
                                             <td>{{department.total_citations|intcomma }}</td>

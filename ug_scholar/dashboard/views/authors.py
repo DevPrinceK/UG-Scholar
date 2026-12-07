@@ -1,6 +1,7 @@
 import csv
 from django.contrib import messages
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Avg, Count, FloatField, IntegerField, Max, Min, Sum, Value
 from django.db.models.functions import Coalesce
 from django.http import HttpResponse, HttpResponseRedirect
@@ -11,13 +12,13 @@ from django.views import View
 
 from api.models import Author, Profile, Publication
 from api.services import queue_sync
-from dashboard.forms import AuthorProfileForm
+from dashboard.author_ordering import AUTHOR_RANKING, with_author_counts
+from dashboard.forms import AuthorEditForm, AuthorProfileForm
 from dashboard.search import (
     normalize_query,
     pagination_query,
     search_profiles,
     search_publications,
-    with_profile_relevance,
     with_publication_relevance,
 )
 from ug_scholar.library.constants import UG, SampleAuthorData
@@ -30,10 +31,9 @@ class AuthorsView(View):
 
     SORT_OPTIONS = {
         "name": ("name", "pk"),
-        "impact": ("-h_index", "-citation_count", "-publication_count", "name"),
-        "citations": ("-citation_count", "-h_index", "name"),
-        "publications": ("-publication_count", "-citation_count", "name"),
-        "h_index": ("-h_index", "-citation_count", "name"),
+        "citations": AUTHOR_RANKING,
+        "publications": ("-publication_count", "-citation_count", "-h_index", "name", "pk"),
+        "h_index": ("-h_index", "-citation_count", "-publication_count", "name", "pk"),
     }
 
     @staticmethod
@@ -54,24 +54,14 @@ class AuthorsView(View):
         ug = UG()
         organization_values = self._organization_values()
         query = normalize_query(request.GET.get("q"))
-        default_sort = "impact" if query else "name"
+        default_sort = "citations"
         sort = request.GET.get("sort", default_sort)
         if sort not in self.SORT_OPTIONS:
             sort = default_sort
-        authors = Profile.objects.select_related("author").annotate(
-            publication_count=Count("author__publications", distinct=True),
-            citation_count=Coalesce(
-                Sum("author__publications__citations"),
-                Value(0),
-                output_field=IntegerField(),
-            ),
-        )
+        authors = with_author_counts(Profile.objects.all())
         if query:
-            authors = with_profile_relevance(
-                search_profiles(authors, query), query
-            ).order_by("-search_relevance", *self.SORT_OPTIONS[sort])
-        else:
-            authors = authors.order_by(*self.SORT_OPTIONS[sort])
+            authors = search_profiles(authors, query)
+        authors = authors.order_by(*self.SORT_OPTIONS[sort])
         page = Paginator(authors, 50).get_page(request.GET.get("page"))
         context = {
             "authors": page,
@@ -228,6 +218,30 @@ class CreateUpdateAuthorView(View):
             log_user_action(user, f"Author form error: {message}")
             messages.info(request, message)
         return HttpResponseRedirect(request.META.get("HTTP_REFERER", "/authors/"))
+
+
+@method_decorator(AdministratorsOnly, name="dispatch")
+class EditAuthorView(View):
+    template_name = "pages/edit-author.html"
+
+    def get(self, request, pk):
+        profile = get_object_or_404(Profile, pk=pk)
+        return self._render(request, profile, AuthorEditForm(instance=profile))
+
+    @transaction.atomic
+    def post(self, request, pk):
+        profile = get_object_or_404(Profile.objects.select_for_update(), pk=pk)
+        form = AuthorEditForm(request.POST, instance=profile)
+        if not form.is_valid():
+            return self._render(request, profile, form)
+        if form.changed_data:
+            form.save()
+            log_user_action(request.user, f"Updated author profile #{profile.pk}")
+        messages.success(request, "Author profile saved.")
+        return redirect("dashboard:author_details", pk=profile.pk)
+
+    def _render(self, request, profile, form):
+        return render(request, self.template_name, {"profile": profile, "form": form})
 
 
 class BulkUploadAuthorView(View):

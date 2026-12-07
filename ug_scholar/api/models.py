@@ -63,6 +63,8 @@ class Publication(models.Model):
 class Profile(models.Model):
     """A local author profile and its provider-specific synchronization state."""
 
+    PROVIDER_EDITABLE_FIELDS = frozenset({"name", "email", "affiliation", "orcid"})
+
     name = models.CharField(max_length=200, blank=True, null=True)
     scholar_id = models.CharField(max_length=50, unique=True)
     data_source = models.CharField(
@@ -81,6 +83,7 @@ class Profile(models.Model):
     provider_citations = models.PositiveBigIntegerField(default=0)
     last_synced_at = models.DateTimeField(blank=True, null=True, db_index=True)
     sync_error = models.TextField(blank=True, default="")
+    manual_metadata_fields = models.JSONField(default=list, blank=True, editable=False)
     rank = models.CharField(max_length=50, blank=True, null=True)
     email = models.CharField(max_length=100, blank=True, null=True)
     college = models.CharField(max_length=200, blank=True, null=True, db_index=True)

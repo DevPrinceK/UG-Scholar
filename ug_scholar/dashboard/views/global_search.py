@@ -1,12 +1,12 @@
 from urllib.parse import urlencode
 
-from django.db.models import Count, IntegerField, Sum, Value
-from django.db.models.functions import Coalesce
+from django.db.models import Count
 from django.shortcuts import render
 from django.urls import reverse
 from django.views import View
 
 from api.models import Profile, Publication
+from dashboard.author_ordering import AUTHOR_RANKING, with_author_counts
 from dashboard.search import (
     build_search_filter,
     normalize_query,
@@ -41,24 +41,8 @@ class GlobalSearchView(View):
         author_results = search_profiles(Profile.objects.all(), query)
         context["author_result_count"] = author_results.count()
         context["authors"] = list(
-            with_profile_relevance(author_results, query).annotate(
-                publication_count=Count(
-                    "author__publications",
-                    distinct=True,
-                ),
-                citation_count=Coalesce(
-                    Sum("author__publications__citations"),
-                    Value(0),
-                    output_field=IntegerField(),
-                ),
-            )
-            .order_by(
-                "-search_relevance",
-                "-h_index",
-                "-citation_count",
-                "name",
-                "pk",
-            )[: self.result_limit]
+            with_author_counts(with_profile_relevance(author_results, query))
+            .order_by("-search_relevance", *AUTHOR_RANKING)[: self.result_limit]
         )
 
         publication_results = search_publications(

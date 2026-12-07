@@ -92,7 +92,7 @@
                                 {% if filtered_departments %}
                                         {% for department in filtered_departments %}
                                         <tr>
-                                            <td><span data-bs-toggle="tooltip" data-bs-placement="top" title="{{department.department}}">{{department.abbr }}</span> </td>
+                                            {% include "includes/breakdown-department-cell.html" %}
                                             <td>{{department.total_authors }} ({{department.authors_with_publications}}) </td>
                                             <td>{{department.total_publications|intcomma }}</td>
                                             <td>{{department.total_citations|intcomma }}</td>

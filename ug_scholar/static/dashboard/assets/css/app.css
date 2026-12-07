@@ -115,13 +115,14 @@ a {
 
 .logo-text {
 
-	font-size: 22px;
+	font-size: 19px;
 
 	margin-left: 10px;
 
 	margin-bottom: 0;
 
-	letter-spacing: 1px;
+	letter-spacing: .5px;
+	white-space: nowrap;
 
 	color: #ffffff
 
