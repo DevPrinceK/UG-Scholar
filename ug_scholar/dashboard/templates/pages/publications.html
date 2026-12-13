@@ -56,6 +56,7 @@
                         <label for="publication-year" class="form-label">Year</label>
                         <select id="publication-year" name="year" class="form-select">
                             <option value="">All years</option>
+                            <option value="unknown"{% if selected_year == 'unknown' %} selected{% endif %}>Year unknown</option>
                             {% for year in years %}
                             <option value="{{ year }}" {% if selected_year == year|stringformat:"s" %}selected{% endif %}>{{ year }}</option>
                             {% endfor %}
@@ -118,7 +119,7 @@
                                     {% endwith %}
                                 </td>
                                 <td>{{publication.citations|intcomma}}</td>
-                                <td>{{publication.year}}</td>
+                                <td>{{ publication.year|default_if_none:"Year unknown" }}</td>
                                 <td>{{publication.journal}}</td>
                             </tr>
                             {% endfor %}
@@ -152,7 +153,8 @@
         $('#example').DataTable({
             paging: false,
             searching: false,
-            info: false
+            info: false,
+            ordering: false
         })
     });
 

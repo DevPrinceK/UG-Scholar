@@ -2,7 +2,7 @@ import json
 
 from django.conf import settings
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q
 
 
 class Publication(models.Model):
@@ -10,7 +10,7 @@ class Publication(models.Model):
 
     title = models.CharField(max_length=500)
     link = models.CharField(max_length=500, blank=True, null=True)
-    year = models.IntegerField(db_index=True)
+    year = models.IntegerField(db_index=True, null=True, blank=True)
     citation_id = models.CharField(
         max_length=255, blank=True, null=True, db_index=True
     )
@@ -50,7 +50,7 @@ class Publication(models.Model):
     class Meta:
         db_table = "publication"
         verbose_name_plural = "publications"
-        ordering = ["-year"]
+        ordering = [F("year").desc(nulls_last=True)]
         constraints = [
             models.UniqueConstraint(
                 fields=["source", "external_id"],

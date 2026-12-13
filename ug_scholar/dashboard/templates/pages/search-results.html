@@ -167,7 +167,7 @@
                                         {% endwith %}
                                     </div>
                                 </td>
-                                <td>{{ publication.year }}</td>
+                                <td>{{ publication.year|default_if_none:"Year unknown" }}</td>
                                 <td>{{ publication.thematic_area }}</td>
                                 <td>{{ publication.citations|intcomma }}</td>
                             </tr>

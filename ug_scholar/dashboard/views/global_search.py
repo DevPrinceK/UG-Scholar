@@ -7,6 +7,7 @@ from django.views import View
 
 from api.models import Profile, Publication
 from dashboard.author_ordering import AUTHOR_RANKING, with_author_counts
+from dashboard.publication_years import YEAR_NEWEST
 from dashboard.search import (
     build_search_filter,
     normalize_query,
@@ -54,7 +55,7 @@ class GlobalSearchView(View):
         context["publication_result_count"] = publication_results.count()
         context["publications"] = list(
             with_publication_relevance(publication_results, query).order_by(
-                "-search_relevance", "-citations", "-year", "title"
+                "-search_relevance", "-citations", YEAR_NEWEST, "title"
             )[: self.result_limit]
         )
 

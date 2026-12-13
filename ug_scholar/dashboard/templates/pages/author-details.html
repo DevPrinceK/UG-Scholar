@@ -94,8 +94,8 @@
                         <dl class="author-stat-list mb-0">
                             <div><dt>Average citations</dt><dd>{{ publication_stats.average_citations|floatformat:1|intcomma }}</dd></div>
                             <div><dt>Most cited paper</dt><dd>{{ publication_stats.highest_citations|intcomma }}</dd></div>
-                            <div><dt>First publication year</dt><dd>{{ publication_stats.earliest_year|default:"—" }}</dd></div>
-                            <div><dt>Latest publication year</dt><dd>{{ publication_stats.latest_year|default:"—" }}</dd></div>
+                            <div><dt>First publication year</dt><dd>{{ publication_stats.earliest_year|default_if_none:"Year unknown" }}</dd></div>
+                            <div><dt>Latest publication year</dt><dd>{{ publication_stats.latest_year|default_if_none:"Year unknown" }}</dd></div>
                             {% if profile.last_synced_at %}<div><dt>Last updated</dt><dd>{{ profile.last_synced_at|date:"j M Y, H:i" }}</dd></div>{% endif %}
                         </dl>
                     </div>
@@ -115,6 +115,7 @@
                         <label for="author-publication-year" class="form-label">Year</label>
                         <select id="author-publication-year" name="year" class="form-select">
                             <option value="">All years</option>
+                            <option value="unknown"{% if selected_year == 'unknown' %} selected{% endif %}>Year unknown</option>
                             {% for year in years %}<option value="{{ year }}" {% if selected_year == year|stringformat:"s" %}selected{% endif %}>{{ year }}</option>{% endfor %}
                         </select>
                     </div>
@@ -141,7 +142,7 @@
                             {% for publication in publications %}
                             <tr>
                                 <td>{% if publication.link %}<a href="{{ publication.link }}" target="_blank" rel="noopener noreferrer">{{ publication.title }}</a>{% else %}{{ publication.title }}{% endif %}<div class="small text-light-2">{{ publication.authors|default:"" }}</div></td>
-                                <td>{{ publication.year }}</td>
+                                <td>{{ publication.year|default_if_none:"Year unknown" }}</td>
                                 <td>{{ publication.journal|default:"—" }}</td>
                                 <td>{{ publication.thematic_area|default:"—" }}</td>
                                 <td>{{ publication.citations|intcomma }}</td>

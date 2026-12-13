@@ -17,6 +17,7 @@ from api.providers.base import (
     ProviderTransientError,
     safe_provider_error,
 )
+from api.publication_years import parse_publication_year
 from api.services.thematic import classify_publication_metadata
 from api.services.locking import sync_execution_lock
 
@@ -57,7 +58,7 @@ def _normalized_article(article, provider_name, synced_at, profile=None):
         "doi": article.get("doi") or None,
         "title": article.get("article_title") or "Untitled work",
         "link": article.get("article_link") or None,
-        "year": _as_int(article.get("article_year"), 1900),
+        "year": parse_publication_year(article.get("article_year")),
         "authors": article.get("article_authors") or "",
         "journal": article.get("article_publication") or "",
         "citations": _as_int(article.get("article_cited_by_value")),
@@ -86,8 +87,13 @@ def _publication_changed(publication, values):
         "thematic_evidence",
         "last_synced_at",
     ):
-        if getattr(publication, field) != values[field]:
-            setattr(publication, field, values[field])
+        incoming = values[field]
+        # An incomplete response can't invalidate a stored year. This also
+        # protects legacy 1900 values whose original source year is unknown.
+        if field == "year" and incoming is None:
+            continue
+        if getattr(publication, field) != incoming:
+            setattr(publication, field, incoming)
             changed = True
     return changed
 
@@ -110,7 +116,10 @@ def persist_author_data(profile, payload, provider_name):
         values = _normalized_article(
             raw_article, provider_name, synced_at, profile=profile
         )
-        normalized[(values["source"], values["external_id"])] = values
+        key = (values["source"], values["external_id"])
+        if values["year"] is None and key in normalized:
+            values["year"] = normalized[key]["year"]
+        normalized[key] = values
 
     manual_fields = set(profile.manual_metadata_fields)
     for field, provider_key in (

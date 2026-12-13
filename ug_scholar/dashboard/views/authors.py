@@ -14,6 +14,7 @@ from api.models import Author, Profile, Publication
 from api.services import queue_sync
 from dashboard.author_ordering import AUTHOR_RANKING, with_author_counts
 from dashboard.forms import AuthorEditForm, AuthorProfileForm
+from dashboard.publication_years import YEAR_NEWEST, YEAR_OLDEST, filter_publication_year
 from dashboard.search import (
     normalize_query,
     pagination_query,
@@ -82,11 +83,11 @@ class AuthorDetailsView(View):
     template_name = "pages/author-details.html"
 
     SORT_OPTIONS = {
-        "citations": ("-citations", "-year", "title"),
-        "newest": ("-year", "-citations", "title"),
-        "oldest": ("year", "title"),
-        "title": ("title", "-year"),
-        "relevance": ("-search_relevance", "-citations", "-year", "title"),
+        "citations": ("-citations", YEAR_NEWEST, "title"),
+        "newest": (YEAR_NEWEST, "-citations", "title"),
+        "oldest": (YEAR_OLDEST, "title"),
+        "title": ("title", YEAR_NEWEST),
+        "relevance": ("-search_relevance", "-citations", YEAR_NEWEST, "title"),
     }
 
     def get(self, request, pk):
@@ -126,7 +127,7 @@ class AuthorDetailsView(View):
             latest_year=Max("year"),
         )
         publication_history = list(
-            all_publications.values("year")
+            all_publications.filter(year__isnull=False).values("year")
             .annotate(
                 publications=Count("id"),
                 citations=Coalesce(
@@ -137,7 +138,6 @@ class AuthorDetailsView(View):
         )
 
         query = normalize_query(request.GET.get("q"))
-        selected_year = (request.GET.get("year") or "").strip()
         default_sort = "relevance" if query else "citations"
         sort = request.GET.get("sort", default_sort)
         if sort not in self.SORT_OPTIONS:
@@ -152,10 +152,9 @@ class AuthorDetailsView(View):
             )
         elif sort == "relevance":
             sort = "citations"
-        if selected_year.isdigit():
-            publications = publications.filter(year=int(selected_year))
-        else:
-            selected_year = ""
+        publications, selected_year = filter_publication_year(
+            publications, request.GET.get("year")
+        )
         publications = publications.order_by(*self.SORT_OPTIONS[sort])
         page = Paginator(publications, 25).get_page(request.GET.get("page"))
 
@@ -176,7 +175,7 @@ class AuthorDetailsView(View):
                 "selected_year": selected_year,
                 "sort": sort,
                 "result_count": page.paginator.count,
-                "years": all_publications.order_by("-year")
+                "years": all_publications.filter(year__isnull=False).order_by("-year")
                 .values_list("year", flat=True)
                 .distinct(),
                 "pagination_query": pagination_query(request),

@@ -5,6 +5,7 @@ from django.views import View
 
 from api.models import Publication, SyncRun
 from api.services import queue_sync
+from dashboard.publication_years import YEAR_NEWEST, YEAR_OLDEST, filter_publication_year
 from dashboard.search import (
     normalize_query,
     pagination_query,
@@ -18,16 +19,15 @@ class PublicationsView(View):
     template_name = "pages/publications.html"
 
     SORT_OPTIONS = {
-        "relevance": ("-search_relevance", "-citations", "-year", "title"),
-        "citations": ("-citations", "-year", "title"),
-        "newest": ("-year", "-citations", "title"),
-        "oldest": ("year", "title"),
-        "title": ("title", "-year"),
+        "relevance": ("-search_relevance", "-citations", YEAR_NEWEST, "title"),
+        "citations": ("-citations", YEAR_NEWEST, "title"),
+        "newest": (YEAR_NEWEST, "-citations", "title"),
+        "oldest": (YEAR_OLDEST, "title"),
+        "title": ("title", YEAR_NEWEST),
     }
 
     def get(self, request):
         query = normalize_query(request.GET.get("q"))
-        selected_year = (request.GET.get("year") or "").strip()
         selected_area = (request.GET.get("thematic_area") or "").strip()
         default_sort = "relevance" if query else "newest"
         sort = request.GET.get("sort", default_sort)
@@ -43,17 +43,16 @@ class PublicationsView(View):
             )
         elif sort == "relevance":
             sort = "newest"
-        if selected_year.isdigit():
-            publications = publications.filter(year=int(selected_year))
-        else:
-            selected_year = ""
+        publications, selected_year = filter_publication_year(
+            publications, request.GET.get("year")
+        )
         if selected_area:
             publications = publications.filter(thematic_area=selected_area)
         publications = publications.order_by(*self.SORT_OPTIONS[sort])
 
         page = Paginator(publications, 50).get_page(request.GET.get("page"))
         facets = list(
-            Publication.objects.values_list("year", "thematic_area").distinct()
+            Publication.objects.order_by().values_list("year", "thematic_area").distinct()
         )
         context = {
             "publications": page,
@@ -63,7 +62,7 @@ class PublicationsView(View):
             "selected_year": selected_year,
             "selected_area": selected_area,
             "sort": sort,
-            "years": sorted({year for year, _ in facets}, reverse=True),
+            "years": sorted({year for year, _ in facets if year is not None}, reverse=True),
             "thematic_areas": sorted(
                 {area for _, area in facets if area}
             ),
